@@ -1,0 +1,19 @@
+# ==============================================================
+# GardenAI — Python dependencies
+# ==============================================================
+# Core (always required)
+streamlit>=1.32.0
+pandas>=2.0.0
+
+# Real MCP server (Task 2)
+# Provides FastMCP and the stdio transport layer
+mcp>=1.0.0
+
+# Optional: Google ADK + LiteLLM for Gemini multi-agent mode (Task 1)
+# Install these only if you want to use the ADK path with a Gemini API key.
+# The app runs fully without them (heuristic fallback activates automatically).
+# google-adk>=0.5.0
+# litellm>=1.40.0
+
+# Optional: load .env automatically when running locally
+# python-dotenv>=1.0.0
