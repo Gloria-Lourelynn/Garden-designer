@@ -155,28 +155,49 @@ of each attack prevented:
 
 | Attack | Detection | Where |
 |--------|-----------|-------|
-| Prompt injection | 15+ regex patterns (`ignore previous instructions`, `disregard system prompt`, etc.) | `check_request_text()` |
+| Prompt injection | 31 regex patterns (`ignore previous instructions`, `disregard system prompt`, etc.) | `check_request_text()` |
 | Jailbreak (`DAN`, `act as`, `you are now`) | Pattern blocklist | `check_request_text()` |
 | Role-switching (`pretend to be`, `roleplay as`) | Pattern blocklist | `check_request_text()` |
 | Shell injection via tool args (`rm -rf`, `; bash`) | Allowlist regex on plant names | `sanitise_plant_name()` |
 | SQL injection (`DROP TABLE`, `UNION SELECT`) | Pattern blocklist | `check_request_text()` |
 | Code injection (`exec(`, `eval(`, `os.system`) | Pattern blocklist | `check_request_text()` |
-| Resource exhaustion | 600-char input ceiling; 400-cell grid limit; 40-plant limit | `check_request_text()` + `validate_layout_request()` |
+| Resource exhaustion (free text) | 600-char input ceiling | `check_request_text()` |
+| Resource exhaustion (layout requests) | 400-cell grid limit; 40-plant limit | `validate_layout_request()` |
 | Malformed MCP responses | Key presence + payload size check | `validate_mcp_response()` |
+| Secret leakage to MCP subprocess | Minimal child-process environment (`PATH`/`PYTHONPATH`/`HOME` only — no inherited API keys) | `garden_agent.py` (`_build_mcp_toolset()`) |
 
 ### Security pipeline
 
+There are two related but distinct entry points, not one single linear chain:
+
+**1. Free-text "vibe" input** (e.g. "a sunny herb patch with tomatoes"), handled in `actions.py`:
+
 ```
-User text → check_request_text() → [blocked if flagged]
+User text → check_request_text() → [blocked if flagged / empty / too long]
                 ↓ (passed)
-           validate_layout_request() → [blocked if oversized]
-                ↓ (passed)
-           ADK Agent → MCP Tool call
+           ADK Agent or heuristic pipeline
                 ↓
-           sanitise_plant_name() inside MCP server
+           sanitise_plant_name() inside MCP server (per plant argument)
+                ↓
+           MCP Tool execution
                 ↓
            validate_mcp_response() before UI render
 ```
+
+**2. Explicit layout requests** (grid size + plant list), handled separately wherever a layout
+is built (e.g. Garden Design page, Layout Agent):
+
+```
+Plant list + grid size → validate_layout_request() → [blocked if oversized]
+                ↓ (passed)
+           generate_garden_layout() MCP tool
+                ↓
+           validate_mcp_response() before UI render
+```
+
+`check_request_text()` and `validate_layout_request()` guard different inputs (free text vs.
+structured layout parameters) and are called from different places in the codebase — they are
+not steps in a single shared pipeline.
 
 ---
 
@@ -307,7 +328,7 @@ The `.env.example` file contains only placeholder text — no real credentials.
 | MCP Server | `mcp/garden_server.py` using `FastMCP` + stdio transport (not a simulation) |
 | Agent-to-agent communication | Orchestrator delegates to sub-agents; results flow back up |
 | Tool use | 6 MCP tools across 4 tool groups |
-| Security | `security_layer.py` — injection detection, output validation, argument sanitisation |
+| Security | `security_layer.py` — injection detection, output validation, argument sanitisation, sandboxed MCP subprocess (no inherited secrets) |
 | Local-first | Zero network calls; works offline; only optional Gemini dependency |
 | No secrets in code | `.env.example` template; `.gitignore` protects `.env` |
 | Observability | Full reasoning trace in Settings → "How it thinks" |
